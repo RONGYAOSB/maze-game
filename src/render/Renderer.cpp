@@ -38,6 +38,32 @@ Texture2D loadTextureChecked(const char* relativePath, bool* ok) {
     return texture;
 }
 
+// 人物 / 史莱姆精灵表都是 3 列（行走帧）× 4 行（朝向）
+constexpr int kSheetCols = 3;
+constexpr int kSheetRows = 4;
+
+// 行顺序：0=下，1=左，2=右，3=上
+int directionRow(maze::Cell facing) {
+    if (facing.row < 0) {
+        return 3;
+    }
+    if (facing.row > 0) {
+        return 0;
+    }
+    return (facing.col < 0) ? 1 : 2;
+}
+
+// 行走时按动画进度在 3 帧之间切换
+int walkFrame(float progress) {
+    if (progress < 0.34f) {
+        return 0;
+    }
+    if (progress < 0.67f) {
+        return 1;
+    }
+    return 2;
+}
+
 }  // namespace
 
 bool Renderer::loadAssets(std::string* error) {
@@ -50,9 +76,11 @@ bool Renderer::loadAssets(std::string* error) {
     start_ = loadTextureChecked("assets/tiles/start.png", &ok);
     end_ = loadTextureChecked("assets/tiles/end.png", &ok);
     player_ = loadTextureChecked("assets/tiles/player.png", &ok);
+    slime_ = loadTextureChecked("assets/monsters/slime.png", &ok);
     banner_ = loadTextureChecked("assets/ui/title.png", &ok);
 
-    for (Texture2D* t : {&ground_, &wall_, &grass_, &lava_, &start_, &end_, &player_, &banner_}) {
+    for (Texture2D* t : {&ground_, &wall_, &grass_, &lava_, &start_, &end_, &player_, &slime_,
+                         &banner_}) {
         if (t->id != 0) {
             SetTextureFilter(*t, TEXTURE_FILTER_BILINEAR);
         }
@@ -78,7 +106,8 @@ bool Renderer::loadAssets(std::string* error) {
 }
 
 void Renderer::unload() {
-    for (Texture2D* t : {&ground_, &wall_, &grass_, &lava_, &start_, &end_, &player_, &banner_}) {
+    for (Texture2D* t : {&ground_, &wall_, &grass_, &lava_, &start_, &end_, &player_, &slime_,
+                         &banner_}) {
         if (t->id != 0) {
             UnloadTexture(*t);
         }
@@ -180,19 +209,25 @@ void Renderer::drawPlayer(const maze::Player& player) {
     const float fromY = static_cast<float>(layout_.originY + from.row * tile) + tile * 0.5f;
     const float toX = static_cast<float>(layout_.originX + to.col * tile) + tile * 0.5f;
     const float toY = static_cast<float>(layout_.originY + to.row * tile) + tile * 0.5f;
-    const float bob = (t < 1.0f) ? std::sin(t * PI) * tile * 0.10f : 0.0f;
+    const float x = fromX + (toX - fromX) * eased;
+    const float y = fromY + (toY - fromY) * eased;
 
-    const float size = tile * 0.94f;
-    const Rectangle source = {0.0f, 0.0f, static_cast<float>(player_.width),
-                              static_cast<float>(player_.height)};
-    const Rectangle dest = {fromX + (toX - fromX) * eased - size * 0.5f,
-                            fromY + (toY - fromY) * eased - size * 0.5f - bob, size, size};
+    const float frameWidth = static_cast<float>(player_.width) / kSheetCols;
+    const float frameHeight = static_cast<float>(player_.height) / kSheetRows;
+    const int row = directionRow(player.facing());
+    const int col = player.isMoving() ? walkFrame(t) : 1;  // 站立时用中间帧
+    const Rectangle source = {col * frameWidth, row * frameHeight, frameWidth, frameHeight};
+
+    const float size = tile * 1.0f;
+    const Rectangle dest = {x - size * 0.5f, y + tile * 0.5f - size, size, size};
     DrawTexturePro(player_, source, dest, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
 }
 
-// 怪物没有贴图资源，直接用几何图形画：暗红身体 + 尖角 + 会发光的眼睛，
-// 与地块贴图风格保持一致，也避免额外引入美术资源。
+// 怪物使用史莱姆精灵表（3 帧 × 4 朝向），行走时按进度切帧，静止时做呼吸动画。
 void Renderer::drawMonster(const maze::Monster& monster, float timeSeconds) {
+    if (slime_.id == 0) {
+        return;
+    }
     const int tile = layout_.tile;
     const float t = monster.progress();
     const float eased = t * t * (3.0f - 2.0f * t);
@@ -204,38 +239,21 @@ void Renderer::drawMonster(const maze::Monster& monster, float timeSeconds) {
     const float toY = static_cast<float>(layout_.originY + to.row * tile) + tile * 0.5f;
     const float x = fromX + (toX - fromX) * eased;
     const float y = fromY + (toY - fromY) * eased;
-    const float pulse = 0.5f + 0.5f * std::sin(timeSeconds * 7.0f);
 
-    // 外圈光晕
-    DrawCircleV(Vector2{x, y}, tile * (0.46f + 0.04f * pulse),
-                Color{232, 70, 96, static_cast<unsigned char>(30 + 30.0f * pulse)});
-    DrawCircleLinesV(Vector2{x, y}, tile * 0.44f, Color{232, 70, 96, 120});
-
-    // 尖角
-    const Vector2 leftHorn = {x - tile * 0.26f, y - tile * 0.46f};
-    const Vector2 rightHorn = {x + tile * 0.26f, y - tile * 0.46f};
-    DrawTriangle(Vector2{x - tile * 0.06f, y - tile * 0.16f}, leftHorn,
-                 Vector2{x - tile * 0.30f, y - tile * 0.12f}, Color{120, 26, 44, 255});
-    DrawTriangle(Vector2{x + tile * 0.06f, y - tile * 0.16f}, rightHorn,
-                 Vector2{x + tile * 0.30f, y - tile * 0.12f}, Color{120, 26, 44, 255});
-
-    // 身体
-    DrawCircleV(Vector2{x, y}, tile * 0.34f, Color{64, 14, 26, 255});
-    DrawCircleV(Vector2{x, y - tile * 0.02f}, tile * 0.30f, Color{188, 46, 70, 255});
-    DrawCircleV(Vector2{x - tile * 0.07f, y - tile * 0.09f}, tile * 0.11f,
-                Color{226, 96, 112, 255});
-
-    // 朝向：眼睛往移动方向偏一点
-    const maze::Cell facing = monster.facing();
-    const float offsetX = static_cast<float>(facing.col) * tile * 0.07f;
-    const float offsetY = static_cast<float>(facing.row) * tile * 0.07f;
-    const float eyeRadius = tile * 0.085f;
-    for (const float side : {-1.0f, 1.0f}) {
-        const Vector2 eye = {x + side * tile * 0.12f + offsetX, y - tile * 0.06f + offsetY};
-        DrawCircleV(eye, eyeRadius, Color{255, 238, 214, 255});
-        DrawCircleV(Vector2{eye.x + offsetX * 0.8f, eye.y + offsetY * 0.8f}, eyeRadius * 0.48f,
-                    Color{38, 8, 16, 255});
+    const float frameWidth = static_cast<float>(slime_.width) / kSheetCols;
+    const float frameHeight = static_cast<float>(slime_.height) / kSheetRows;
+    const int row = directionRow(monster.facing());
+    int col = 1;
+    if (monster.isMoving()) {
+        col = walkFrame(t);
+    } else {
+        col = static_cast<int>(timeSeconds * 5.0f) % kSheetCols;  // 待机时轻微弹跳
     }
+    const Rectangle source = {col * frameWidth, row * frameHeight, frameWidth, frameHeight};
+
+    const float size = tile * 1.25f;  // 史莱姆只占帧的下半部分，放大一点更显眼
+    const Rectangle dest = {x - size * 0.5f, y + tile * 0.5f - size, size, size};
+    DrawTexturePro(slime_, source, dest, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
 }
 
 void Renderer::drawMonsters(const std::vector<maze::Monster>& monsters, float timeSeconds) {

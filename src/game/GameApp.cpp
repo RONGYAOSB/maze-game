@@ -56,6 +56,13 @@ bool GameApp::init(const Options& options, std::string* error) {
     }
     win_ = (player_.cell() == maze_.end());
 
+    // 截图/调试用：让怪物按真实规则追一段模拟时间，直接到达“被抓住”的状态
+    if (options_.simulateCatch) {
+        for (int i = 0; i < 12000 && !caught_ && !win_; ++i) {
+            updateMonsters(0.05f);
+        }
+    }
+
     if (!renderer_.loadAssets(error)) {
         return false;
     }

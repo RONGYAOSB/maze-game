@@ -17,6 +17,7 @@ void printUsage() {
     TraceLog(LOG_INFO, "  --shot=<png>    渲染若干帧后截图并退出（自动化验证用）");
     TraceLog(LOG_INFO, "  --frames=<n>    截图前等待的帧数，默认 45");
     TraceLog(LOG_INFO, "  --walk=<UDLR>   启动时按方向序列自动移动若干步（调试用）");
+    TraceLog(LOG_INFO, "  --simulate-catch  让怪物提前追到小人（截图被抓住界面用）");
     TraceLog(LOG_INFO, "  --help          显示本帮助");
 }
 
@@ -57,6 +58,8 @@ int main(int argc, char** argv) {
             options.seed = static_cast<unsigned>(std::stoul(arg.substr(9)));
         } else if (arg == "--no-monsters") {
             options.monsters = false;
+        } else if (arg == "--simulate-catch") {
+            options.simulateCatch = true;
         } else if (arg.rfind("--walk=", 0) == 0) {
             options.walk = arg.substr(7);
         } else if (!arg.empty() && arg[0] != '-') {

@@ -3,3 +3,4 @@ build/
 *.obj
 *.exe
 .tmp_*
+assets_placeholder/

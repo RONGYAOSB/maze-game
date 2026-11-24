@@ -10,7 +10,7 @@
 
 | 说明书要求 | 实现情况 | 代码位置 |
 | --- | --- | --- |
-| 1. 创建窗口并显示读取的图片文件 | 创建 1360×900 窗口；读取 `assets/ui/title.png` 作为标题横幅、`assets/ui/icon.png` 作为窗口图标、7 张地块贴图 | `src/main.cpp`、`src/render/Renderer.cpp` |
+| 1. 创建窗口并显示读取的图片文件 | 创建 1360×900 窗口；读取 `assets/ui/title.png` 作为标题横幅、`assets/ui/icon.png` 作为窗口图标、6 张 48×48 地块贴图，以及人物 / 史莱姆精灵表 | `src/main.cpp`、`src/render/Renderer.cpp` |
 | 2. 根据迷宫源文件用图片资源显示图形化迷宫 | 解析 txt 迷宫，按地块类型绘制对应贴图，并动态适配窗口尺寸 | `src/core/Maze.cpp`、`src/render/Renderer.cpp` |
 | 3. 小人在迷宫中用方向键行走，不能穿墙，起点开局 | 网格移动 + 短动画；目标格为墙或越界时拒绝移动；初始位置取迷宫起点 `-1` | `src/core/Player.cpp`、`src/game/GameApp.cpp` |
 | 4. 路径提示开关，显示到终点的最短路径 | `P` 键开关；用 Dijkstra 计算带权最短路并画成金色虚线；面板显示步数与代价 | `src/core/PathFinder.cpp`、`src/render/Renderer.cpp` |
@@ -121,12 +121,14 @@ build\maze_game.exe
 ├─ CMakeLists.txt          # 构建配置（同时编译 raylib 6.0）
 ├─ run.bat                 # 一键配置 + 编译 + 运行（自动找 CMake/Ninja/MSVC）
 ├─ assets/
-│  ├─ tiles/               # 地面、墙、草地、熔岩、起点、终点、小人贴图（64×64 PNG）
+│  ├─ tiles/               # 48×48 地块贴图（地面/墙/草地/熔岩/起点/终点）+ 人物精灵表（3 帧 × 4 朝向）
+│  ├─ monsters/slime.png   # 史莱姆精灵表（3 帧 × 4 朝向）
 │  ├─ ui/                  # 标题横幅、窗口图标
 │  └─ fonts/simhei.ttf     # 界面中文字体
 ├─ mazes/
 │  ├─ maze20.txt           # 自设计 20×20 迷宫（任务 5）
 │  ├─ maze11_demo.txt      # 11×11 演示迷宫
+│  ├─ maze0.txt            # 资源包自带的 10×10 示例迷宫
 │  └─ random_<种子>.txt    # 游戏中按 3 生成的随机迷宫存档
 ├─ src/
 │  ├─ main.cpp             # 入口：解析参数、创建窗口、设置图标
@@ -143,7 +145,7 @@ build\maze_game.exe
 │  │  └─ AssetPaths.*      #   资源路径解析
 │  └─ tests/core_tests.cpp # 核心逻辑单元测试
 ├─ tools/                  # 资源生成与验证脚本（Python，非必需）
-│  ├─ gen_assets.py        #   生成地块与界面图片
+│  ├─ gen_assets.py        #   生成占位美术与标题横幅（占位图输出到 assets_placeholder/，不覆盖正式素材）
 │  ├─ gen_maze.py          #   生成并校验迷宫文件
 │  ├─ render_preview.py    #   把迷宫源文件渲染成 PNG 预览
 │  └─ solve_maze.py        #   求迷宫解法并输出方向序列
@@ -166,6 +168,7 @@ build\maze_game.exe
 
 读取时会校验：首行尺寸、数据个数、地块取值、起点/终点各恰好一个、行列数是否匹配。
 `mazes/maze20.txt` 的第一行是 `20 20`。随机迷宫会用同样的格式写回 `mazes/random_<种子>.txt`。
+资源包自带的 `mazes/maze0.txt`（10×10）同样可以直接载入：`--maze=mazes/maze0.txt`。
 
 ## 10. 算法说明
 
@@ -236,15 +239,18 @@ build\maze_game.exe --random=12345 --skip-title --shot=shot.png --frames=40
 - `--skip-title` 跳过开始界面直接进入游戏（截图/调试用）；
 - `--random[=种子]` 直接生成随机迷宫启动，`--no-monsters` 关闭怪物；
 - `--walk=UDLR...` 启动时按方向序列自动走若干步，例如 `--walk=DDRRRRRRRRDDDDDDDD` 后截图即为“走了 18 步”的状态；
+- `--simulate-catch` 让怪物按真实追击规则提前追到小人，用于截取“被怪物抓住了！”界面；
 - 开始界面的空格键通过向窗口发送 `WM_KEYDOWN/WM_KEYUP` 验证，确认能正常进入游戏。
 
-`docs/screenshots/` 中的 9 张截图均由这种方式生成（`08-caught.png` 为强制进入失败状态后截图）。
+`docs/screenshots/` 中的 9 张截图均由这种方式生成（`08-caught.png` 用 `--simulate-catch` 截取）。
 
 ## 12. 说明与后续
 
 - 已完成基础任务 1–5、进阶任务 1，以及高级算法的 (a) 怪物追击与 (b) 随机迷宫生成；
 - 进阶任务 2（草地减速、熔岩失败）与 4（其他趣味功能）尚未实现，可按 `Player`、`GameApp`、
   `Renderer` 现有结构继续扩展；
-- 图片资源由 `tools/gen_assets.py` 用 Pillow 生成；`simhei.ttf` 取自本机 Windows 字体，
-  仅用于本机展示中文界面；`tools/` 脚本不是编译运行所必需的；
+- 图片资源：地块、人物、史莱姆贴图来自任务提供的资源包（地块 48×48，人物/史莱姆为 48×48、
+  3 帧 × 4 朝向的精灵表）；标题横幅与窗口图标由 `tools/gen_assets.py` 用 Pillow 生成，
+  占位地块输出到 `assets_placeholder/`，不会覆盖 `assets/` 里的正式素材；
+- `simhei.ttf` 取自本机 Windows 字体，仅用于本机展示中文界面；`tools/` 脚本不是编译运行所必需的；
 - Raylib 6.0 以源码形式附带，遵循其 MIT 许可证。
