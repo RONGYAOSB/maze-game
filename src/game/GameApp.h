@@ -24,7 +24,8 @@ struct Options {
     std::string walk;      // 调试用：启动时按 "U/D/L/R" 序列自动走几步
     bool monsters = true;  // 是否启用追击的怪物
     bool randomMaze = false;
-    unsigned seed = 0;  // 随机迷宫种子（0 = 自动生成）
+    unsigned seed = 0;        // 随机迷宫种子（0 = 自动生成）
+    bool simulateCatch = false;  // 调试/截图用：让怪物提前追到小人，直接展示被抓住的界面
 };
 
 // 画面状态：开始界面 -> 游戏中

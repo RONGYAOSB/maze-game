@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""生成迷宫游戏所需的图片资源（像素风 64x64 地块 + 标题横幅 + 窗口图标）。
+"""生成占位美术（早期像素风 64x64 地块 + 标题横幅 + 窗口图标）。
+
+注意：assets/tiles 里的地块与人物/怪物贴图已经替换为任务提供的资源包（48×48），
+本脚本只生成“没有美术资源时”的占位图，输出到 assets_placeholder/，不会覆盖 assets/。
+标题横幅仍用本脚本维护（见 update_banner()），生成到 assets/ui/title.png。
 
 用法：python tools/gen_assets.py
-输出：assets/tiles/*.png、assets/ui/*.png
+输出：assets_placeholder/tiles/*.png、assets_placeholder/ui/*.png
 """
 from __future__ import annotations
 
@@ -14,8 +18,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
-TILES = ROOT / "assets" / "tiles"
-UI = ROOT / "assets" / "ui"
+TILES = ROOT / "assets_placeholder" / "tiles"
+UI = ROOT / "assets_placeholder" / "ui"
 FONT_PATH = Path(r"C:\Windows\Fonts\simhei.ttf")
 S = 64  # tile size
 
@@ -217,7 +221,7 @@ def title_banner() -> Image.Image:
     tx = (W - tw) / 2
     d.text((tx + 2, 20), text, font=font_big, fill=(0, 0, 0, 160))
     d.text((tx, 18), text, font=font_big, fill=(248, 214, 132, 255))
-    sub = "MAZE GAME  ·  RAYLIB 6.0  ·  基础任务 + 进阶任务 1"
+    sub = "MAZE GAME  ·  RAYLIB 6.0  ·  基础任务 + 进阶任务 1 + 高级算法"
     sw = d.textlength(sub, font=font_small)
     d.text(((W - sw) / 2, 78), sub, font=font_small, fill=(168, 190, 220, 255))
     return img
@@ -256,8 +260,12 @@ def main() -> None:
 
     title_banner().save(UI / "title.png")
     window_icon().save(UI / "icon.png")
-    # 大地图缩略示例（用于 README 展示）
-    print("资源生成完成：", len(tiles) + 2, "个文件 ->", TILES)
+    # 标题横幅是游戏实际读取资源，同步写一份到 assets/ui
+    real_ui = ROOT / "assets" / "ui"
+    real_ui.mkdir(parents=True, exist_ok=True)
+    title_banner().save(real_ui / "title.png")
+    print("占位资源生成完成：", len(tiles) + 2, "个文件 ->", TILES)
+    print("标题横幅已更新：", real_ui / "title.png")
 
 
 if __name__ == "__main__":

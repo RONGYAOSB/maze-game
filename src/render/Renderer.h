@@ -57,7 +57,8 @@ private:
     Texture2D lava_{};
     Texture2D start_{};
     Texture2D end_{};
-    Texture2D player_{};
+    Texture2D player_{};  // 人物精灵表：3 列（帧）× 4 行（朝向，48×48/格）
+    Texture2D slime_{};   // 怪物精灵表：3 列（帧）× 4 行（朝向，48×48/格）
     Texture2D banner_{};
     TextRenderer text_;
     MazeLayout layout_;
