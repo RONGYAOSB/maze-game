@@ -1,3 +1,4 @@
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -10,6 +11,7 @@
 #include "core/Monster.h"
 #include "core/PathFinder.h"
 #include "core/Player.h"
+#include "core/TileRules.h"
 
 namespace {
 
@@ -135,6 +137,83 @@ void testPlayerRules() {
     player.reset(maze.start());
     CHECK_EQ(player.steps(), 0);
     CHECK(player.cell() == maze.start());
+}
+
+// ---------------- 进阶任务 2：高级地块功能 ----------------
+void testGrassSpeedRule() {
+    CHECK(std::fabs(maze::speedMultiplierFor(maze::Tile::Grass) - 1.0f / 3.0f) < 1e-6f);
+    CHECK(std::fabs(maze::speedMultiplierFor(maze::Tile::Ground) - 1.0f) < 1e-6f);
+    CHECK(std::fabs(maze::speedMultiplierFor(maze::Tile::Start) - 1.0f) < 1e-6f);
+    CHECK(std::fabs(maze::speedMultiplierFor(maze::Tile::End) - 1.0f) < 1e-6f);
+
+    // 走廊：起点 - 普通地面 - 草地 - 普通地面 - 终点
+    const std::string path = writeTempMaze("grass_speed.txt",
+                                           "3 5\n"
+                                           "1 1 1 1 1\n"
+                                           "-1 0 2 0 -2\n"
+                                           "1 1 1 1 1\n");
+    maze::Maze maze;
+    CHECK(maze.load(path));
+
+    maze::Player player;
+    player.reset(maze.start());
+    const float groundSeconds = player.stepSeconds();
+    CHECK(groundSeconds > 0.0f);
+
+    // 起点 -> 普通地面：原速
+    CHECK(player.tryStep(maze, 0, 1));
+    CHECK(std::fabs(player.stepSeconds() - groundSeconds) < 1e-6f);
+    player.update(1.0f);
+
+    // 普通地面 -> 草地：速度由出发地块决定，仍是原速
+    CHECK(player.tryStep(maze, 0, 1));
+    CHECK(std::fabs(player.stepSeconds() - groundSeconds) < 1e-6f);
+    player.update(1.0f);
+    CHECK((player.cell() == maze::Cell{1, 2}));
+    CHECK(maze.tile(1, 2) == maze::Tile::Grass);
+
+    // 站在草地上迈步：动画时长变为原来的 3 倍（速度 1/3）
+    CHECK(player.tryStep(maze, 0, 1));
+    CHECK(std::fabs(player.stepSeconds() - groundSeconds * 3.0f) < 1e-5f);
+    player.update(groundSeconds * 1.5f);  // 走了 1.5 倍原时长，还在草地上挪动
+    CHECK(player.isMoving());
+    player.update(groundSeconds * 1.4f);  // 累计 2.9 倍，仍未完成
+    CHECK(player.isMoving());
+    player.update(groundSeconds * 0.2f);  // 累计 3.1 倍，动画结束
+    CHECK(!player.isMoving());
+
+    // 回到普通地面后恢复原速
+    CHECK((player.cell() == maze::Cell{1, 3}));
+    CHECK(player.tryStep(maze, 0, 1));
+    CHECK(std::fabs(player.stepSeconds() - groundSeconds) < 1e-6f);
+}
+
+void testLavaTracker() {
+    maze::LavaTracker lava;
+    CHECK_EQ(lava.hits(), 0);
+    CHECK(!lava.failed());
+    CHECK_EQ(lava.remaining(), 2);
+
+    CHECK(!lava.stepOn(maze::Tile::Ground));  // 普通地块不计次
+    CHECK_EQ(lava.hits(), 0);
+
+    CHECK(!lava.stepOn(maze::Tile::Lava));  // 第一次踩熔岩：只警告
+    CHECK_EQ(lava.hits(), 1);
+    CHECK(!lava.failed());
+    CHECK_EQ(lava.remaining(), 1);
+
+    CHECK(!lava.stepOn(maze::Tile::Grass));  // 中间踩草地不会清零
+    CHECK_EQ(lava.hits(), 1);
+
+    CHECK(lava.stepOn(maze::Tile::Lava));  // 第二次踩熔岩：判负
+    CHECK_EQ(lava.hits(), 2);
+    CHECK(lava.failed());
+    CHECK_EQ(lava.remaining(), 0);
+    CHECK(lava.stepOn(maze::Tile::Lava));  // 失败后仍然保持失败
+
+    lava.reset();
+    CHECK_EQ(lava.hits(), 0);
+    CHECK(!lava.failed());
 }
 
 void testInvalidFiles() {
@@ -358,6 +437,8 @@ int main() {
     testParseAndGrassCost();
     testLavaAvoided();
     testPlayerRules();
+    testGrassSpeedRule();
+    testLavaTracker();
     testInvalidFiles();
     testShippedMazes();
     testWallTarget();

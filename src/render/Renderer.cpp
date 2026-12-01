@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <string>
 
+#include "core/TileRules.h"
 #include "render/AssetPaths.h"
 
 namespace game {
@@ -19,6 +20,7 @@ const Color kPanelFill = {20, 24, 35, 242};
 const Color kPanelLine = {246, 208, 120, 70};
 const Color kGreen = {126, 220, 142, 255};
 const Color kRed = {240, 120, 110, 255};
+const Color kOrange = {255, 158, 96, 255};
 const Color kPath = {255, 214, 120, 255};
 
 constexpr int kTopBar = 124;
@@ -289,6 +291,38 @@ void Renderer::drawCaughtOverlay() {
                        mazeRect.x + mazeRect.width * 0.5f, box.y + 96.0f, 20.0f, kText);
 }
 
+// 第二次踩到熔岩：橙色遮罩 + “游戏失败”
+void Renderer::drawLavaOverlay() {
+    const Rectangle mazeRect = layout_.mazeRect;
+    DrawRectangleRec(mazeRect, Color{26, 8, 4, 185});
+    const Rectangle box = {mazeRect.x + mazeRect.width * 0.5f - 250.0f,
+                           mazeRect.y + mazeRect.height * 0.5f - 92.0f, 500.0f, 184.0f};
+    DrawRectangleRounded(box, 0.10f, 10, Color{34, 16, 12, 250});
+    DrawRectangleRoundedLinesEx(box, 0.10f, 10, 2.0f, kOrange);
+    text_.drawCentered("游戏失败", mazeRect.x + mazeRect.width * 0.5f, box.y + 20.0f, 46.0f,
+                       kOrange);
+    text_.drawCentered("第二次踩到熔岩，掉进去了！", mazeRect.x + mazeRect.width * 0.5f,
+                       box.y + 88.0f, 22.0f, kText);
+    text_.drawCentered("按 R 重新开始     按 空格 返回开始界面",
+                       mazeRect.x + mazeRect.width * 0.5f, box.y + 136.0f, 20.0f, kText);
+}
+
+// 第一次踩到熔岩：在迷宫上方闪出一条警告，提示再踩一次就会失败。
+void Renderer::drawLavaWarning(float warningSeconds) {
+    if (warningSeconds <= 0.0f) {
+        return;
+    }
+    const float fade = std::min(1.0f, warningSeconds / 0.5f);  // 最后 0.5 秒淡出
+    const auto alpha = static_cast<unsigned char>(255.0f * fade);
+    const Rectangle bar = {layout_.mazeRect.x + layout_.mazeRect.width * 0.5f - 215.0f,
+                           layout_.mazeRect.y + 14.0f, 430.0f, 46.0f};
+    DrawRectangleRounded(bar, 0.45f, 10,
+                         Color{60, 24, 12, static_cast<unsigned char>(235.0f * fade)});
+    DrawRectangleRoundedLinesEx(bar, 0.45f, 10, 1.5f, Color{255, 150, 80, alpha});
+    text_.drawCentered("踩到熔岩！再踩一次就会失败", bar.x + bar.width * 0.5f, bar.y + 11.0f,
+                       20.0f, Color{255, 210, 160, alpha});
+}
+
 // 开始界面：标题图片 + 呼吸闪烁的“按 空格 键 开始游戏”提示
 void Renderer::drawTitleScreen(float timeSeconds) {
     const int width = GetScreenWidth();
@@ -323,6 +357,8 @@ void Renderer::drawTitleScreen(float timeSeconds) {
 
     text_.drawCentered("方向键 移动   P 路径提示   M 怪物开/关   3 随机迷宫   ESC 退出",
                        centerX, height * 0.47f + 106.0f, 21.0f, kDim);
+    text_.drawCentered("草地: 速度 1/3     熔岩: 踩 2 次失败", centerX,
+                       height * 0.47f + 136.0f, 20.0f, kGold);
 
     // 地块图鉴：填充中部空白，同时说明各种地块
     struct LegendItem {
@@ -346,7 +382,7 @@ void Renderer::drawTitleScreen(float timeSeconds) {
 
     text_.drawCentered("20 x 20 自设计迷宫 + 随机迷宫    Raylib 6.0", centerX, height - 104.0f, 19.0f,
                        kDim);
-    text_.drawCentered("基础任务 + 进阶任务 1 + 高级算法: 怪物追击 / 随机迷宫", centerX,
+    text_.drawCentered("基础任务 + 进阶任务 1/2 + 高级算法: 怪物追击 / 随机迷宫", centerX,
                        height - 74.0f, 19.0f, Color{246, 208, 120, 170});
 }
 
@@ -362,7 +398,7 @@ void Renderer::drawLegendRow(float x, float y, maze::Tile tile, const char* labe
 
 void Renderer::drawPanel(const maze::Maze& maze, const maze::Player& player,
                          const maze::PathResult& path, bool showPath, bool monstersEnabled,
-                         int monsterCount) {
+                         int monsterCount, int lavaHits) {
     const Rectangle panel = layout_.panelRect;
     DrawRectangleRounded(panel, 0.03f, 8, kPanelFill);
     DrawRectangleRoundedLinesEx(panel, 0.03f, 8, 1.5f, kPanelLine);
@@ -382,25 +418,30 @@ void Renderer::drawPanel(const maze::Maze& maze, const maze::Player& player,
         y += 26.0f;
     };
 
-    statRow("路径提示", showPath ? "开" : "关", showPath ? kGreen : kDim);
+    const bool onGrass = maze.tile(player.cell().row, player.cell().col) == maze::Tile::Grass;
+
     statRow("步数", TextFormat("%d", player.steps()), kText);
     statRow("位置", TextFormat("%d, %d", player.cell().row + 1, player.cell().col + 1), kText);
+    statRow("地形", onGrass ? "草地 · 速度 1/3" : "普通地面 · 原速", onGrass ? kGold : kDim);
+    statRow("熔岩", TextFormat("%d / %d 次", lavaHits, maze::kLavaStrikesToFail),
+            lavaHits >= maze::kLavaStrikesToFail ? kRed : (lavaHits > 0 ? kGold : kDim));
     statRow("迷宫", maze.title().c_str(), kText);
     statRow("尺寸", TextFormat("%d x %d", maze.rows(), maze.cols()), kText);
     statRow("怪物", monstersEnabled ? TextFormat("%d 只追击", monsterCount) : "已关闭",
             monstersEnabled ? kRed : kDim);
-    if (showPath) {
-        if (player.cell() == maze.end()) {
-            statRow("最短路径", "已到达终点", kGreen);
-        } else if (path.found) {
-            statRow("最短路径", TextFormat("%d 步 / 代价 %d", static_cast<int>(path.cells.size()) - 1,
-                                            path.cost),
-                    kText);
-        } else {
-            statRow("最短路径", "无可行路径", kRed);
-        }
+
+    // 路径提示与最短路径合并成一行，为新增的“地形 / 熔岩”两行腾出面板空间。
+    if (!showPath) {
+        statRow("路径提示", "关 · 按 P 显示", kDim);
+    } else if (player.cell() == maze.end()) {
+        statRow("路径提示", "开 · 已到达终点", kGreen);
+    } else if (path.found) {
+        statRow("路径提示",
+                TextFormat("开 · %d 步 / 代价 %d", static_cast<int>(path.cells.size()) - 1,
+                           path.cost),
+                kText);
     } else {
-        statRow("最短路径", "按 P 显示", kDim);
+        statRow("路径提示", "开 · 无可行路径", kRed);
     }
 
     y += 6.0f;
@@ -430,9 +471,9 @@ void Renderer::drawPanel(const maze::Maze& maze, const maze::Player& player,
     y += 34.0f;
     drawLegendRow(x, y, maze::Tile::Ground, "普通地面", "1");
     y += 26.0f;
-    drawLegendRow(x, y, maze::Tile::Grass, "草地", "3");
+    drawLegendRow(x, y, maze::Tile::Grass, "草地", "减速 1/3");
     y += 26.0f;
-    drawLegendRow(x, y, maze::Tile::Lava, "熔岩", "1000");
+    drawLegendRow(x, y, maze::Tile::Lava, "熔岩", "踩 2 次失败");
     y += 26.0f;
     drawLegendRow(x, y, maze::Tile::Wall, "墙", "不可通行");
     y += 26.0f;
@@ -447,7 +488,7 @@ void Renderer::drawPanel(const maze::Maze& maze, const maze::Player& player,
 void Renderer::draw(const maze::Maze& maze, const maze::Player& player,
                     const std::vector<maze::Monster>& monsters, const maze::PathResult& path,
                     bool showPath, float timeSeconds, bool win, bool caught,
-                    bool monstersEnabled) {
+                    bool monstersEnabled, const HazardView& hazard) {
     const int width = GetScreenWidth();
     const int height = GetScreenHeight();
     computeLayout(width, height, maze.rows(), maze.cols());
@@ -482,9 +523,13 @@ void Renderer::draw(const maze::Maze& maze, const maze::Player& player,
         drawWinOverlay();
     } else if (caught) {
         drawCaughtOverlay();
+    } else if (hazard.lavaFailed) {
+        drawLavaOverlay();
+    } else {
+        drawLavaWarning(hazard.lavaWarningSeconds);
     }
     drawPanel(maze, player, path, showPath, monstersEnabled,
-              static_cast<int>(monsters.size()));
+              static_cast<int>(monsters.size()), hazard.lavaHits);
 }
 
 }  // namespace game

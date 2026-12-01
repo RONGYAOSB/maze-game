@@ -7,7 +7,7 @@
 namespace {
 
 void printUsage() {
-    TraceLog(LOG_INFO, "迷宫游戏（基础任务 + 进阶任务 1 + 高级算法） - Raylib 6.0");
+    TraceLog(LOG_INFO, "迷宫游戏（基础任务 + 进阶任务 1/2 + 高级算法） - Raylib 6.0");
     TraceLog(LOG_INFO, "用法：maze_game [选项] [迷宫文件]");
     TraceLog(LOG_INFO, "  --maze=<文件>   指定迷宫源文件，默认 mazes/maze20.txt");
     TraceLog(LOG_INFO, "  --random[=<种子>]  启动时生成随机迷宫（可指定种子复现）");
@@ -71,7 +71,7 @@ int main(int argc, char** argv) {
 
     SetTraceLogLevel(LOG_INFO);
     InitWindow(game::kWindowWidth, game::kWindowHeight,
-               "迷宫游戏 - 基础任务 + 进阶任务 1 + 高级算法 (Raylib 6.0)");
+               "迷宫游戏 - 基础任务 + 进阶任务 1/2 + 高级算法 (Raylib 6.0)");
     if (!IsWindowReady()) {
         TraceLog(LOG_ERROR, "窗口初始化失败");
         return 1;

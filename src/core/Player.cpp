@@ -1,8 +1,11 @@
 #include "core/Player.h"
 
+#include "core/TileRules.h"
+
 namespace maze {
 
-Player::Player(float stepSeconds) : stepSeconds_(stepSeconds) {}
+Player::Player(float stepSeconds)
+    : baseStepSeconds_(stepSeconds), stepSeconds_(stepSeconds) {}
 
 void Player::reset(Cell start) {
     cell_ = start;
@@ -24,6 +27,8 @@ bool Player::tryStep(const Maze& maze, int dRow, int dCol) {
     if (!maze.isWalkable(targetRow, targetCol)) {
         return false;  // 墙 / 越界
     }
+    // 进阶任务 2(a)：速度由“出发地块”决定——站在草地上迈步，动画时长变为 3 倍。
+    stepSeconds_ = baseStepSeconds_ / speedMultiplierFor(maze.tile(cell_.row, cell_.col));
     previous_ = cell_;
     cell_ = {targetRow, targetCol};
     facing_ = {dRow, dCol};

@@ -20,6 +20,13 @@ struct MazeLayout {
     Rectangle panelRect{};
 };
 
+// 高级地块状态：熔岩踩踏次数、失败状态与首次踩入的警告剩余时间。
+struct HazardView {
+    int lavaHits = 0;
+    bool lavaFailed = false;
+    float lavaWarningSeconds = 0.0f;
+};
+
 // 渲染器：只负责把迷宫、路径、小人、怪物、状态面板画到屏幕上，不修改游戏状态。
 class Renderer {
 public:
@@ -28,7 +35,8 @@ public:
 
     void draw(const maze::Maze& maze, const maze::Player& player,
               const std::vector<maze::Monster>& monsters, const maze::PathResult& path,
-              bool showPath, float timeSeconds, bool win, bool caught, bool monstersEnabled);
+              bool showPath, float timeSeconds, bool win, bool caught, bool monstersEnabled,
+              const HazardView& hazard);
 
     // 开始界面（进阶任务 1：按空格开始游戏）
     void drawTitleScreen(float timeSeconds);
@@ -46,9 +54,11 @@ private:
     void drawMonster(const maze::Monster& monster, float timeSeconds);
     void drawWinOverlay();
     void drawCaughtOverlay();
+    void drawLavaOverlay();
+    void drawLavaWarning(float warningSeconds);
     void drawPanel(const maze::Maze& maze, const maze::Player& player,
                    const maze::PathResult& path, bool showPath, bool monstersEnabled,
-                   int monsterCount);
+                   int monsterCount, int lavaHits);
     void drawLegendRow(float x, float y, maze::Tile tile, const char* label, const char* value);
 
     Texture2D ground_{};

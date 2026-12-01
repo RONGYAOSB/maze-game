@@ -52,6 +52,10 @@ bool GameApp::init(const Options& options, std::string* error) {
         }
         if ((dRow != 0 || dCol != 0) && player_.tryStep(maze_, dRow, dCol)) {
             player_.update(1.0f);  // 动画立即结束，便于连续走
+            onPlayerEnteredCell();
+            if (lavaFailed_ || win_) {
+                break;  // 已失败 / 胜利，后面的方向不再执行
+            }
         }
     }
     win_ = (player_.cell() == maze_.end());
@@ -123,6 +127,9 @@ void GameApp::restart() {
     player_.reset(maze_.start());
     win_ = false;
     caught_ = false;
+    lavaFailed_ = false;
+    lava_.reset();
+    lavaWarningSeconds_ = 0.0f;
     moveCooldown_ = 0.0f;
     spawnMonsters();
     recomputePath();
@@ -132,12 +139,32 @@ void GameApp::resetPlayer() {
     player_.reset(maze_.start());
     win_ = false;
     caught_ = false;
+    lavaFailed_ = false;
+    lava_.reset();
+    lavaWarningSeconds_ = 0.0f;
     moveCooldown_ = 0.0f;
     recomputePath();
 }
 
 void GameApp::recomputePath() {
     path_ = maze::PathFinder::shortestPath(maze_, player_.cell(), maze_.end());
+}
+
+// 进阶任务 2(b)：踏入新格后结算地块效果——第二次踩熔岩判负，第一次只警告。
+void GameApp::onPlayerEnteredCell() {
+    const maze::Cell current = player_.cell();
+    const maze::Tile entered = maze_.tile(current.row, current.col);
+    if (lava_.stepOn(entered)) {
+        lavaFailed_ = true;
+        win_ = false;
+        caught_ = false;
+        lavaWarningSeconds_ = 0.0f;
+    } else if (entered == maze::Tile::Lava) {
+        lavaWarningSeconds_ = 2.8f;
+    }
+    if (player_.cell() == maze_.end()) {
+        win_ = true;
+    }
 }
 
 // 怪物出生点：优先挑“离起点足够远”的可走格，让小人有反应时间。
@@ -227,7 +254,7 @@ void GameApp::updateMonsters(float deltaSeconds) {
     for (maze::Monster& monster : monsters_) {
         monster.update(deltaSeconds);
     }
-    if (!monstersEnabled_ || win_ || caught_) {
+    if (!monstersEnabled_ || win_ || caught_ || lavaFailed_) {
         return;
     }
 
@@ -248,7 +275,7 @@ void GameApp::updateMonsters(float deltaSeconds) {
 }
 
 void GameApp::checkMonsterCatch() {
-    if (caught_) {
+    if (caught_ || win_ || lavaFailed_) {
         return;
     }
     for (const maze::Monster& monster : monsters_) {
@@ -287,7 +314,7 @@ void GameApp::handleInput(float deltaSeconds) {
         return;
     }
 
-    if (win_ || caught_) {
+    if (win_ || caught_ || lavaFailed_) {
         return;
     }
     if (player_.isMoving()) {
@@ -332,8 +359,8 @@ void GameApp::handleInput(float deltaSeconds) {
     }
 
     if (player_.tryStep(maze_, dRow, dCol)) {
-        moveCooldown_ = 0.15f;
-        win_ = (player_.cell() == maze_.end());
+        moveCooldown_ = 0.0f;  // 行走节奏完全由 Player 的单步时长决定（草地 3 倍）
+        onPlayerEnteredCell();
         checkMonsterCatch();
         recomputePath();
     } else {
@@ -344,6 +371,9 @@ void GameApp::handleInput(float deltaSeconds) {
 void GameApp::update(float deltaSeconds) {
     player_.update(deltaSeconds);
     updateMonsters(deltaSeconds);
+    if (lavaWarningSeconds_ > 0.0f) {
+        lavaWarningSeconds_ = std::max(0.0f, lavaWarningSeconds_ - deltaSeconds);
+    }
     timeSeconds_ += deltaSeconds;
 }
 
@@ -352,8 +382,9 @@ void GameApp::draw() {
     if (screen_ == Screen::Title) {
         renderer_.drawTitleScreen(timeSeconds_);
     } else {
+        const HazardView hazard{lava_.hits(), lavaFailed_, lavaWarningSeconds_};
         renderer_.draw(maze_, player_, monsters_, path_, showPath_, timeSeconds_, win_, caught_,
-                       monstersEnabled_);
+                       monstersEnabled_, hazard);
     }
     EndDrawing();
 }
@@ -369,8 +400,9 @@ int GameApp::run() {
             }
         } else {
             handleInput(deltaSeconds);
-            // 胜利/被抓后：空格返回开始界面
-            if ((win_ || caught_) && (IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ENTER))) {
+            // 胜利 / 被抓 / 熔岩失败后：空格返回开始界面
+            if ((win_ || caught_ || lavaFailed_) &&
+                (IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ENTER))) {
                 screen_ = Screen::Title;
                 restart();
             }

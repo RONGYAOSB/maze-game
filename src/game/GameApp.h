@@ -8,6 +8,7 @@
 #include "core/Monster.h"
 #include "core/PathFinder.h"
 #include "core/Player.h"
+#include "core/TileRules.h"
 #include "render/Renderer.h"
 
 namespace game {
@@ -60,6 +61,7 @@ private:
     void spawnMonsters();
     void updateMonsters(float deltaSeconds);
     void checkMonsterCatch();
+    void onPlayerEnteredCell();
 
     Options options_;
     maze::Maze maze_;
@@ -71,10 +73,13 @@ private:
     bool showPath_ = false;
     bool win_ = false;
     bool caught_ = false;
+    bool lavaFailed_ = false;
     bool monstersEnabled_ = true;
     unsigned seed_ = 0;
     float timeSeconds_ = 0.0f;
     float moveCooldown_ = 0.0f;
+    maze::LavaTracker lava_;           // 踩进熔岩的次数：第一次警告，第二次失败
+    float lavaWarningSeconds_ = 0.0f;  // 首次踩熔岩后警告条的剩余显示时间
 };
 
 }  // namespace game

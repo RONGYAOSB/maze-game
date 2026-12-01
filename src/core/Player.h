@@ -8,7 +8,7 @@ namespace maze {
 // 只负责自身状态，输入与碰撞规则由 GameApp 调用 tryStep 决定。
 class Player {
 public:
-    explicit Player(float stepSeconds = 0.10f);
+    explicit Player(float stepSeconds = 0.15f);
 
     void reset(Cell start);
 
@@ -21,6 +21,9 @@ public:
 
     int steps() const { return steps_; }
 
+    // 当前这一步的动画时长：站在草地上迈步时为普通地块的 3 倍（速度降为 1/3）。
+    float stepSeconds() const { return stepSeconds_; }
+
     // 若目标格在迷宫内且不是墙，则迈出一步并返回 true；否则返回 false。
     bool tryStep(const Maze& maze, int dRow, int dCol);
 
@@ -31,7 +34,8 @@ private:
     Cell previous_{};
     Cell facing_{0, 1};
     float progress_ = 1.0f;
-    float stepSeconds_ = 0.10f;
+    float baseStepSeconds_ = 0.15f;  // 普通地块上走一格的时长
+    float stepSeconds_ = 0.15f;      // 当前这一步的时长（草地为 3 倍）
     int steps_ = 0;
 };
 
