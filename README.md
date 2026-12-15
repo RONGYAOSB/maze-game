@@ -160,11 +160,13 @@ build\maze_game.exe
 │  │  ├─ TextRenderer.*    #   中文文字绘制（按需载入字形）
 │  │  └─ AssetPaths.*      #   资源路径解析
 │  └─ tests/core_tests.cpp # 核心逻辑单元测试
-├─ tools/                  # 资源生成与验证脚本（Python，非必需）
+├─ tools/                  # 资源生成、验证与报告渲染脚本（Python，非必需）
 │  ├─ gen_assets.py        #   生成占位美术与标题横幅（占位图输出到 assets_placeholder/，不覆盖正式素材）
 │  ├─ gen_maze.py          #   生成并校验迷宫文件
 │  ├─ render_preview.py    #   把迷宫源文件渲染成 PNG 预览
-│  └─ solve_maze.py        #   求迷宫解法并输出方向序列
+│  ├─ solve_maze.py        #   求迷宫解法并输出方向序列
+│  └─ build_reports.py     #   把 docs/reports 下的 Markdown 报告渲染为 PDF（需要 Edge 与 markdown 包）
+├─ docs/reports/           # 任务分析及执行报告.md / .pdf（个人工程实现报告不纳入仓库，见模板要求）
 ├─ docs/screenshots/       # 运行截图
 └─ third_party/raylib-6.0/ # Raylib 6.0 源码（MIT 许可）
 ```
