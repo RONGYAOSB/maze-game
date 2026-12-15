@@ -15,7 +15,7 @@
 | 2. 根据迷宫源文件用图片资源显示图形化迷宫 | 解析 txt 迷宫，按地块类型绘制对应贴图，并动态适配窗口尺寸 | `src/core/Maze.cpp`、`src/render/Renderer.cpp` |
 | 3. 小人在迷宫中用方向键行走，不能穿墙，起点开局 | 网格移动 + 短动画；目标格为墙或越界时拒绝移动；初始位置取迷宫起点 `-1` | `src/core/Player.cpp`、`src/game/GameApp.cpp` |
 | 4. 路径提示开关，显示到终点的最短路径 | `P` 键开关；用 Dijkstra 计算带权最短路并画成金色虚线；面板显示步数与代价 | `src/core/PathFinder.cpp`、`src/render/Renderer.cpp` |
-| 5. 自设计 20×20 迷宫并测试 | `mazes/maze20.txt`（起点 (2,2)、终点 (18,18)，0 起算）；最短路径 38 步 / 代价 42 | `tools/gen_maze.py`、`mazes/maze20.txt` |
+| 5. 自设计 20×20 迷宫并测试 | `mazes/maze20.txt`（起点 (2,2)、终点 (18,18)，0 起算）；最短路径 38 步 / 代价 42 | `mazes/maze20.txt` |
 
 另外附带一个 11×11 演示迷宫 `mazes/maze11_demo.txt`，可用 `1` / `2` 键切换。
 
@@ -160,12 +160,6 @@ build\maze_game.exe
 │  │  ├─ TextRenderer.*    #   中文文字绘制（按需载入字形）
 │  │  └─ AssetPaths.*      #   资源路径解析
 │  └─ tests/core_tests.cpp # 核心逻辑单元测试
-├─ tools/                  # 资源生成、验证与报告渲染脚本（Python，非必需）
-│  ├─ gen_assets.py        #   生成占位美术与标题横幅（占位图输出到 assets_placeholder/，不覆盖正式素材）
-│  ├─ gen_maze.py          #   生成并校验迷宫文件
-│  ├─ render_preview.py    #   把迷宫源文件渲染成 PNG 预览
-│  ├─ solve_maze.py        #   求迷宫解法并输出方向序列
-│  └─ build_reports.py     #   把 docs/reports 下的 Markdown 报告渲染为 PDF（需要 Edge 与 markdown 包）
 ├─ docs/reports/           # 任务分析及执行报告.md / .pdf（个人工程实现报告不纳入仓库，见模板要求）
 ├─ docs/screenshots/       # 运行截图
 └─ third_party/raylib-6.0/ # Raylib 6.0 源码（MIT 许可）
@@ -286,8 +280,6 @@ build\maze_game.exe --skip-title --no-monsters --walk=DDRRRRRRRRUULRL --shot=doc
 
 - 已完成基础任务 1–5、进阶任务 1、进阶任务 2，以及高级算法的 (a) 怪物追击与 (b) 随机迷宫生成；
 - 进阶任务 4（其他趣味功能）尚未实现，可按 `Player`、`GameApp`、`Renderer` 现有结构继续扩展；
-- 图片资源：地块、人物、史莱姆贴图来自任务提供的资源包（地块 48×48，人物/史莱姆为 48×48、
-  3 帧 × 4 朝向的精灵表）；标题横幅与窗口图标由 `tools/gen_assets.py` 用 Pillow 生成，
-  占位地块输出到 `assets_placeholder/`，不会覆盖 `assets/` 里的正式素材；
-- `simhei.ttf` 取自本机 Windows 字体，仅用于本机展示中文界面；`tools/` 脚本不是编译运行所必需的；
+- 图片资源：地块、人物、史莱姆贴图来自任务提供的资源包（地块 48×48，人物/史莱姆为 48×48、3 帧 × 4 朝向的精灵表）；标题横幅与窗口图标已随工程放在 `assets/ui/` 中；
+- `simhei.ttf` 取自本机 Windows 字体，仅用于本机展示中文界面；工程编译运行只依赖 C++ 工具链，不需要 Python；
 - Raylib 6.0 以源码形式附带，遵循其 MIT 许可证。
