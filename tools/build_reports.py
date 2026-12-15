@@ -4,15 +4,23 @@
 
 依赖：
   - Python 包 markdown（pip install markdown）
-  - 本机 Microsoft Edge（headless 模式打印 PDF）
-  - mermaid 通过 CDN 在 Edge 中渲染（网络可用时）；离线时 mermaid 代码会原样显示为代码块
+  - 本机 Microsoft Edge（headless 模式渲染 mermaid 与打印 PDF）
+  - mermaid.min.js：优先用 tools/.cache/mermaid.min.js（可用 curl 下载），
+    没有时退回到 CDN；首次渲染出的 SVG 会缓存到 docs/reports/.tmp_mermaid_cache/
+
+做法：每个 ```mermaid 代码块单独放进一个最小 HTML 页面，用 Edge headless 渲染后
+取出 <svg>，再内联进报告 HTML，最后用 Edge --print-to-pdf 输出 PDF。
+这样多个图表互不干扰，也避免 mermaid 同页渲染错乱的问题。
 
 用法：python tools/build_reports.py
 """
 from __future__ import annotations
 
+import hashlib
 import html
+import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -21,9 +29,19 @@ import markdown
 
 ROOT = Path(__file__).resolve().parent.parent
 REPORTS = ROOT / "docs" / "reports"
+TMP_DIR = REPORTS / ".tmp_render"
+CACHE_DIR = REPORTS / ".tmp_mermaid_cache"
 EDGE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
+MERMAID_LOCAL = ROOT / "tools" / ".cache" / "mermaid.min.js"
+MERMAID_CDN = "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"
 
 MERMAID_RE = re.compile(r"```mermaid\s*\n(.*?)```", re.S)
+MERMAID_INIT_JS = (
+    "mermaid.initialize({ startOnLoad: false, theme: \"default\", securityLevel: \"loose\", "
+    "flowchart: { htmlLabels: true, nodeSpacing: 26, rankSpacing: 30, padding: 6 }, "
+    "themeVariables: { fontFamily: '\"Microsoft YaHei\", sans-serif', fontSize: \"13px\" } });\n"
+    "mermaid.run({ querySelector: '.mermaid' });\n"
+)
 
 CSS = r"""
 @page { size: A4; margin: 18mm 16mm 16mm 16mm; @bottom-center { content: counter(page) " / " counter(pages); font-size: 8.5pt; color: #777; } }
@@ -49,17 +67,17 @@ table { border-collapse: collapse; width: 100%; margin: 8pt 0; font-size: 9.4pt;
 th, td { border: 1px solid #8c959f; padding: 4px 6px; vertical-align: top; text-align: left; }
 th { background: #f0f2f5; }
 tr { page-break-inside: avoid; }
+table code { white-space: nowrap; }
+.nw { white-space: nowrap; }
 img { display: block; max-width: 100%; max-height: 88mm; margin: 6pt auto; border: 1px solid #d0d7de; }
-pre.mermaid { background: #fff; border: none; text-align: center; font-family: inherit; font-size: 10pt; page-break-inside: auto; }
-pre.mermaid svg { width: auto !important; height: auto !important; max-width: 100% !important; max-height: 180mm !important; display: inline-block; }
+.diagram { text-align: center; margin: 8pt 0; page-break-inside: avoid; }
+.diagram svg { width: auto !important; height: auto !important; max-width: 100% !important; max-height: 175mm !important; display: inline-block; }
 .cover { text-align: center; padding-top: 26mm; }
 .cover-title { font-size: 23pt; font-weight: 700; letter-spacing: 1px; margin-bottom: 24mm; }
 .cover-table { margin: 0 auto; border: none; width: auto; font-size: 14pt; line-height: 2.2; }
 .cover-table td { border: none; padding: 2px 6px; text-align: left; }
 .cover-table td:first-child { text-align: right; white-space: nowrap; }
 .cover-date { margin-top: 20mm; font-size: 13pt; }
-.cover-abstract { text-align: left; margin-top: 14mm; font-size: 9.8pt; line-height: 1.7; }
-.cover-abstract p { text-indent: 2em; margin: 4pt 0; }
 .page-break { page-break-after: always; height: 0; }
 blockquote { border-left: 3px solid #bbb; margin: 6pt 0; padding: 2px 10px; color: #555; background: #fafafa; }
 """
@@ -71,10 +89,6 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <title>{title}</title>
 <base href="{base_href}">
 <style>{css}</style>
-<script type="module">
-import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs";
-mermaid.initialize({{ startOnLoad: true, theme: "default", securityLevel: "loose", flowchart: {{ htmlLabels: true, nodeSpacing: 26, rankSpacing: 30, padding: 6 }}, themeVariables: {{ fontFamily: '"Microsoft YaHei", sans-serif', fontSize: "13px" }} }});
-</script>
 </head>
 <body>
 {body}
@@ -92,25 +106,82 @@ def inject_git_log(md_text: str) -> str:
     return md_text.replace("<!-- GIT_LOG_PLACEHOLDER -->", block)
 
 
-def fix_image_paths(md_text: str) -> str:
-    # 报告中写 screenshots/xxx.png，实际文件在 docs/screenshots/
-    return md_text.replace("](screenshots/", "](../screenshots/")
+def mermaid_script_url() -> str:
+    if MERMAID_LOCAL.exists():
+        return MERMAID_LOCAL.resolve().as_uri()
+    return MERMAID_CDN
+
+
+def render_mermaid_svg(code: str, index: int) -> str | None:
+    """用 Edge 单独渲染一个 mermaid 图并返回内联 <svg>；带缓存与重试。"""
+    key = hashlib.sha1(code.encode("utf-8")).hexdigest()[:16]
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    cached = CACHE_DIR / f"{key}.svg"
+    if cached.exists() and cached.stat().st_size > 200:
+        return cached.read_text(encoding="utf-8")
+
+    TMP_DIR.mkdir(parents=True, exist_ok=True)
+    page = TMP_DIR / f"mermaid_{index}.html"
+    svg_url = mermaid_script_url()
+    page.write_text(
+        "<!DOCTYPE html><html><head><meta charset='utf-8'></head><body>"
+        f"<pre class='mermaid'>{html.escape(code)}</pre>"
+        f"<script src=\"{svg_url}\"></script>"
+        f"<script>{MERMAID_INIT_JS}</script>"
+        "</body></html>",
+        encoding="utf-8",
+    )
+
+    for attempt in range(1, 4):
+        out = TMP_DIR / f"mermaid_{index}_{attempt}.dom"
+        try:
+            with out.open("wb") as f:
+                subprocess.run(
+                    [str(EDGE), "--headless", "--disable-gpu", "--no-first-run", "--disable-extensions",
+                     "--user-data-dir=" + str((TMP_DIR / f"edge_{index}_{attempt}").resolve()),
+                     "--virtual-time-budget=8000", "--dump-dom", page.as_uri()],
+                    stdout=f, stderr=subprocess.DEVNULL, timeout=45,
+                )
+        except subprocess.TimeoutExpired:
+            continue
+        dom = out.read_text(encoding="utf-8", errors="replace")
+        start = dom.find("<svg", dom.find("class='mermaid'"))
+        if start < 0:
+            start = dom.find('<svg id="mermaid')
+        if start < 0:
+            continue
+        end = dom.find("</pre>", start)
+        if end < 0:
+            end = len(dom)
+        seg = dom[start:end]
+        last = seg.rfind("</svg>")
+        if last < 0:
+            continue
+        svg = seg[:last + 6]
+        svg = re.sub(r"mermaid-\d+", f"mermaid-diagram-{index}", svg)
+        cached.write_text(svg, encoding="utf-8")
+        return svg
+    return None
 
 
 def md_to_html(md_text: str, title: str) -> str:
     md_text = inject_git_log(md_text)
-    md_text = md_text.replace("](screenshots/", "](../screenshots/")
-    # 先把 mermaid 代码块换成占位符，转换后再还原成 pre.mermaid
     mermaid_blocks: list[str] = []
 
     def stash(match: re.Match) -> str:
-        mermaid_blocks.append(html.escape(match.group(1).strip()))
+        mermaid_blocks.append(match.group(1).strip())
         return f"\n\nMERMAIDBLOCK{len(mermaid_blocks) - 1}END\n\n"
 
     md_text = MERMAID_RE.sub(stash, md_text)
     body = markdown.markdown(md_text, extensions=["tables", "fenced_code", "toc", "sane_lists"])
     for i, block in enumerate(mermaid_blocks):
-        body = body.replace(f"<p>MERMAIDBLOCK{i}END</p>", f'<pre class="mermaid">{block}</pre>')
+        svg = render_mermaid_svg(block, i + 1)
+        replacement = (
+            f'<div class="diagram">{svg}</div>'
+            if svg is not None
+            else '<pre class="mermaid">' + html.escape(block) + "</pre>"
+        )
+        body = body.replace(f"<p>MERMAIDBLOCK{i}END</p>", replacement)
     base_href = REPORTS.as_uri() + "/"
     return HTML_TEMPLATE.format(title=title, base_href=base_href, css=CSS, body=body)
 
@@ -129,32 +200,52 @@ def build(name: str) -> bool:
     html_path = REPORTS / f".tmp_{name}.html"
     html_path.write_text(html_text, encoding="utf-8")
     pdf_path = REPORTS / f"{name}.pdf"
-    if pdf_path.exists():
-        pdf_path.unlink()
+    tmp_pdf = REPORTS / f".tmp_{name}.pdf"
+    if tmp_pdf.exists():
+        tmp_pdf.unlink()
     cmd = [
         str(EDGE),
         "--headless",
         "--disable-gpu",
+        "--no-first-run",
+        "--disable-extensions",
+        "--user-data-dir=" + str((TMP_DIR / "edge_pdf").resolve()),
         "--no-pdf-header-footer",
-        "--virtual-time-budget=25000",
+        "--virtual-time-budget=10000",
         "--run-all-compositor-stages-before-draw",
-        f"--print-to-pdf={pdf_path}",
+        f"--print-to-pdf={tmp_pdf}",
         html_path.as_uri(),
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
-    if not pdf_path.exists():
-        print(f"生成失败：{name}\n{proc.stderr[-800:]}")
+    ok_pdf = False
+    for attempt in range(1, 4):
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                                  errors="replace", timeout=90)
+        except subprocess.TimeoutExpired:
+            continue
+        if tmp_pdf.exists() and tmp_pdf.stat().st_size > 10000:
+            os.replace(tmp_pdf, pdf_path)
+            ok_pdf = True
+            break
+        print(f"生成 PDF 失败（第 {attempt} 次）：{name}\n{proc.stderr[-400:]}")
+    if not ok_pdf:
+        print(f"生成失败，保留原有 PDF：{name}")
         return False
     print(f"已生成 {pdf_path}（{pdf_path.stat().st_size / 1024:.1f} KB）")
     return True
 
 
 def main() -> int:
-    # 任务分析报告中直接写入当前 git 日志（如已存在占位符）
     ok = True
-    for name in ("任务分析及执行报告", "工程实现报告"):
+    names = sys.argv[1:] or ["任务分析及执行报告", "工程实现报告"]
+    for name in names:
         if REPORTS.joinpath(f"{name}.md").exists():
             ok = build(name) and ok
+    shutil.rmtree(TMP_DIR, ignore_errors=True)
+    for tmp in REPORTS.glob(".tmp_*.html"):
+        tmp.unlink(missing_ok=True)
+    for tmp in REPORTS.glob(".tmp_*.pdf"):
+        tmp.unlink(missing_ok=True)
     return 0 if ok else 1
 
 
